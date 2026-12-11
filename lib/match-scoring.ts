@@ -103,6 +103,14 @@ export function isValidCompletedSet(entryAScore: number, entryBScore: number, ta
     return false;
   }
 
+  // Fast4: sets are first to 4 games, with a tiebreak at 3-3. That makes the
+  // complete list of legal set scores 4-0, 4-1, 4-2 and 4-3 -- the last one
+  // being the tiebreak -- and nothing else. No 5-3, no 6-4, no advantage set.
+  // (PRD: "The engine rejects any other final set score on manual entry.")
+  if (sport === "fast4_tennis") {
+    return winner === targetScore && loser >= 0 && loser < targetScore;
+  }
+
   if (sport === "badminton") {
     const cap = targetScore + 9;
     if (winner > cap) return false;
@@ -138,7 +146,9 @@ export function validateMatchSets(
     }
     if (!isValidCompletedSet(set.entryAScore, set.entryBScore, match.targetScore, match.sport)) {
       const hint =
-        match.sport === "tennis"
+        match.sport === "fast4_tennis"
+          ? `a Fast4 set is first to ${match.targetScore} games, so the only finished scores are ${Array.from({ length: match.targetScore }, (_, i) => `${match.targetScore}-${i}`).join(", ")} (${match.targetScore}-${match.targetScore - 1} being the tiebreak)`
+          : match.sport === "tennis"
           ? `the winner needs ${match.targetScore} games with a 2-game lead, or ${match.targetScore + 1}-${match.targetScore - 1} / ${match.targetScore + 1}-${match.targetScore} (tiebreak)`
           : match.sport === "badminton"
             ? `the winner needs at least ${match.targetScore} points with a 2-point lead, capped at ${match.targetScore + 9}-${match.targetScore + 8}`

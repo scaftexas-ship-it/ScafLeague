@@ -1,4 +1,4 @@
-export type Sport = "pickleball" | "badminton" | "tennis" | "volleyball" | "ping_pong";
+export type Sport = "pickleball" | "badminton" | "tennis" | "volleyball" | "ping_pong" | "fast4_tennis";
 
 /**
  * Every sport the club runs, in the order they appear in menus. Kept here so
@@ -6,7 +6,7 @@ export type Sport = "pickleball" | "badminton" | "tennis" | "volleyball" | "ping
  * Must stay in step with the sport_type enum in Postgres -- see
  * supabase/add-ping-pong.sql.
  */
-export const SPORTS: Sport[] = ["pickleball", "badminton", "tennis", "volleyball", "ping_pong"];
+export const SPORTS: Sport[] = ["pickleball", "badminton", "tennis", "volleyball", "ping_pong", "fast4_tennis"];
 
 /**
  * What each sport is called on screen. Four places used to capitalise the
@@ -18,7 +18,8 @@ const SPORT_LABELS: Record<Sport, string> = {
   badminton: "Badminton",
   tennis: "Tennis",
   volleyball: "Volleyball",
-  ping_pong: "Ping Pong"
+  ping_pong: "Ping Pong",
+  fast4_tennis: "Fast4 Tennis"
 };
 
 export function sportLabel(sport: Sport) {

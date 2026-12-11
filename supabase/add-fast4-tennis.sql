@@ -1,0 +1,15 @@
+-- Adds Fast4 tennis as a sport a tournament can be run in.
+--
+-- NON-DESTRUCTIVE: one statement, and it only ADDS a value to an existing
+-- enum. No table is altered, no row is touched, nothing is dropped. Existing
+-- tournaments keep the sport they already have.
+--
+-- Fast4 is its own sport rather than a flag on tennis because its sets are a
+-- different shape -- first to 4 games with a tiebreak at 3-3 -- so a 6-4 that
+-- is a perfectly good tennis set is an impossible Fast4 one. Keeping them
+-- apart lets each be validated on its own terms.
+--
+-- "if not exists" makes it safe to re-run. ALTER TYPE ... ADD VALUE cannot be
+-- used by a query in the same transaction that adds it, so run this on its
+-- own rather than bundled with anything that inserts Fast4 rows.
+alter type public.sport_type add value if not exists 'fast4_tennis';

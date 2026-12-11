@@ -21,7 +21,10 @@ test("the app's sport list matches the database enum", () => {
   const schema = fs.readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
   const line = schema.split("\n").find((l) => l.includes("create type public.sport_type"));
   assert.ok(line, "sport_type enum not found in schema.sql");
-  const inEnum = [...line!.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
+  // [a-z0-9_] because a sport name can carry a digit -- "fast4_tennis" was
+  // invisible to a letters-only pattern, so the guard reported a drift that
+  // was really its own blind spot.
+  const inEnum = [...line!.matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]).sort();
   assert.deepEqual(inEnum, [...SPORTS].sort());
 });
 

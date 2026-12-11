@@ -8,6 +8,9 @@ function defaultTargetScore(sport: Sport | undefined) {
   switch (sport) {
     case "tennis":
       return "6";
+    // Fast4's whole point: a set is first to 4 games, not 6.
+    case "fast4_tennis":
+      return "4";
     case "badminton":
       return "21";
     case "volleyball":
