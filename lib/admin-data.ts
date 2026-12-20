@@ -117,6 +117,44 @@ function fail(error: { message?: string } | null, fallback: string): never {
   throw new Error(error?.message || fallback);
 }
 
+/**
+ * Supabase answers any query with at most 1000 rows and no error -- the reply
+ * simply stops. A league that outgrows that gets a page which is quietly
+ * missing data, which is exactly what happened: at 1067 matches, ordered
+ * oldest first, the newest season fell off the end and players opened "My
+ * Games" to find their current fixtures gone while old ones showed fine.
+ *
+ * So anything that grows with the league is read in pages until a short page
+ * says there are no more.
+ *
+ * Every paged query must end in a UNIQUE column. Paging walks a sorted list
+ * by offset, so if two rows can tie on the whole sort key their order is not
+ * fixed between requests, and a row can be served twice or skipped entirely.
+ * Ordering by id last makes the sort total.
+ */
+const PAGE_SIZE = 1000;
+
+/**
+ * How many ids to put in one "in" filter. These go in the URL, so a long list
+ * is a long request line, and past roughly a thousand uuids the server
+ * rejects it outright rather than truncating.
+ */
+const ID_BATCH = 200;
+
+async function fetchAllPages<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message?: string } | null }>,
+  whenItFails: string
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await page(from, from + PAGE_SIZE - 1);
+    if (error) fail(error, whenItFails);
+    const batch = data || [];
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) return rows;
+  }
+}
+
 export async function getCurrentAppUser(supabase: SupabaseClient) {
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError || !authData.user) return null;
@@ -640,13 +678,18 @@ export async function replaceTeamMemberInEntry(
 
 export async function listDivisionEntries(supabase: SupabaseClient, divisionIds: string[]) {
   if (divisionIds.length === 0) return [] as DivisionEntryRow[];
-  const { data, error } = await supabase
-    .from("division_entries")
-    .select("id, division_id, label, player_id, team_id")
-    .in("division_id", divisionIds)
-    .order("label", { ascending: true });
-  if (error) fail(error, "Could not load division entries.");
-  return (data || []) as DivisionEntryRow[];
+  const rows = await fetchAllPages(
+    (from, to) =>
+      supabase
+        .from("division_entries")
+        .select("id, division_id, label, player_id, team_id")
+        .in("division_id", divisionIds)
+        .order("label", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    "Could not load division entries."
+  );
+  return rows as DivisionEntryRow[];
 }
 
 export async function insertDivisionEntries(
@@ -674,14 +717,19 @@ export async function replaceDivisionEntryPlayer(supabase: SupabaseClient, entry
 
 export async function listMatches(supabase: SupabaseClient, divisionIds: string[]) {
   if (divisionIds.length === 0) return [] as MatchRow[];
-  const { data, error } = await supabase
-    .from("matches")
-    .select(matchSelect)
-    .in("division_id", divisionIds)
-    .order("schedule_week_start", { ascending: true })
-    .order("round", { ascending: true });
-  if (error) fail(error, "Could not load matches.");
-  return (data || []) as unknown as MatchRow[];
+  const rows = await fetchAllPages(
+    (from, to) =>
+      supabase
+        .from("matches")
+        .select(matchSelect)
+        .in("division_id", divisionIds)
+        .order("schedule_week_start", { ascending: true })
+        .order("round", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    "Could not load matches."
+  );
+  return rows as unknown as MatchRow[];
 }
 
 /**
@@ -708,9 +756,27 @@ export async function reconcileExpiredMatches(supabase: SupabaseClient, matches:
 
 export async function listMatchSets(supabase: SupabaseClient, matchIds: string[]) {
   if (matchIds.length === 0) return [] as MatchSetRow[];
-  const { data, error } = await supabase.from("match_sets").select(matchSetSelect).in("match_id", matchIds).order("set_number", { ascending: true });
-  if (error) fail(error, "Could not load match scores.");
-  return (data || []) as unknown as MatchSetRow[];
+  // Asked for in batches of ids, because an "in" filter travels in the URL:
+  // a thousand match ids is a ~39 KB request line and the server answers Bad
+  // Request. Paging the matches query made that reachable -- it used to be
+  // capped at 1000 ids by the very truncation this change removes.
+  const rows: MatchSetRow[] = [];
+  for (let start = 0; start < matchIds.length; start += ID_BATCH) {
+    const batch = matchIds.slice(start, start + ID_BATCH);
+    const page = await fetchAllPages(
+      (from, to) =>
+        supabase
+          .from("match_sets")
+          .select(matchSetSelect)
+          .in("match_id", batch)
+          .order("set_number", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Could not load match scores."
+    );
+    rows.push(...(page as unknown as MatchSetRow[]));
+  }
+  return rows;
 }
 
 export type NewMatchRow = {
@@ -842,7 +908,16 @@ export async function setWeeklyEmailEnabled(supabase: SupabaseClient, playerId: 
 
 export async function listStandings(supabase: SupabaseClient, divisionIds: string[]) {
   if (divisionIds.length === 0) return [] as StandingRow[];
-  const { data, error } = await supabase.from("standings").select("*").in("division_id", divisionIds);
-  if (error) fail(error, "Could not load standings.");
-  return (data || []).map((row) => ({ ...row, games_won: row.games_won ?? 0, games_lost: row.games_lost ?? 0 })) as StandingRow[];
+  const rows = await fetchAllPages<Record<string, unknown>>(
+    (from, to) =>
+      supabase
+        .from("standings")
+        .select("*")
+        .in("division_id", divisionIds)
+        .order("division_id", { ascending: true })
+        .order("entry_id", { ascending: true })
+        .range(from, to),
+    "Could not load standings."
+  );
+  return rows.map((row) => ({ ...row, games_won: row.games_won ?? 0, games_lost: row.games_lost ?? 0 })) as unknown as StandingRow[];
 }
