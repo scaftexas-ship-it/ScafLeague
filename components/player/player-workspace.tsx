@@ -22,6 +22,7 @@ import {
 import type { DivisionEntryRow, DivisionRow, MatchRow, MatchSetRow, PlayerProfileRow, TeamMemberRow, TournamentRow } from "@/lib/admin-data";
 import { listAllPlayersInClub, listEntriesForPlayerIds, listEntriesForTeamIds, listPlayerProfilesForUser, listTeamIdsForPlayerIds } from "@/lib/player-data";
 import { validateMatchSets } from "@/lib/match-scoring";
+import { isStillToPlay } from "@/lib/league-rules";
 import { todayIso } from "@/lib/format";
 import { advanceKnockoutBrackets, isKnockoutLabel } from "@/lib/knockout";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -61,6 +62,8 @@ export function PlayerWorkspace() {
   const [activeTab, setActiveTab] = useState<"mine" | "all" | "points" | "ratings" | "walkathon">("mine");
   const [myPlayerIds, setMyPlayerIds] = useState<string[]>([]);
   const [clubId, setClubId] = useState("");
+  // Opens on what still needs playing; the full history is a tap away.
+  const [mineView, setMineView] = useState<"open" | "all">("open");
 
   useEffect(() => {
     void load();
@@ -286,6 +289,8 @@ export function PlayerWorkspace() {
   }
 
   const visibleMyMatches = myMatches.filter((match) => visibleDivisionIds.has(match.division_id));
+  const openMyMatches = visibleMyMatches.filter((match) => isStillToPlay(match.status, match.extension_week_end, todayIso()));
+  const shownMyMatches = mineView === "open" ? openMyMatches : visibleMyMatches;
   const visibleMatches = matches.filter((match) => visibleDivisionIds.has(match.division_id));
   const visibleDivisions = divisions.filter((division) => visibleDivisionIds.has(division.id));
 
@@ -370,9 +375,18 @@ export function PlayerWorkspace() {
               <h2>My Games</h2>
               <Send size={22} aria-hidden />
             </div>
-            {visibleMyMatches.length > 0 ? (
+            <SegmentedControl
+              ariaLabel="Which of my games to show"
+              onChange={setMineView}
+              options={[
+                { value: "open", label: `Still to play (${openMyMatches.length})` },
+                { value: "all", label: `All (${visibleMyMatches.length})` }
+              ]}
+              value={mineView}
+            />
+            {shownMyMatches.length > 0 ? (
               <div className="match-list">
-                {visibleMyMatches.map((match) => (
+                {shownMyMatches.map((match) => (
                   <MatchCard
                     canAct={myEntryIds.length === 0 || myEntryIds.includes(match.entry_a_id) || myEntryIds.includes(match.entry_b_id)}
                     division={divisions.find((division) => division.id === match.division_id)}
@@ -391,6 +405,14 @@ export function PlayerWorkspace() {
                   />
                 ))}
               </div>
+            ) : mineView === "open" && visibleMyMatches.length > 0 ? (
+              // Nothing outstanding is good news, not an empty screen -- say so,
+              // and point at the games that are already done.
+              <EmptyState
+                icon={<Flag size={24} aria-hidden />}
+                title="Nothing left to play"
+                body={`All ${visibleMyMatches.length} of your games here have been played or have run out of time. Switch to All to see them.`}
+              />
             ) : (
               <EmptyState icon={<Flag size={24} aria-hidden />} title="No games" />
             )}

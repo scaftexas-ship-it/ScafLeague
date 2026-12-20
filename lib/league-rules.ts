@@ -1,5 +1,5 @@
 import { SCORING_RULES } from "./types.ts";
-import type { DivisionEntry, Match, MatchSet, ScoringRules, Standing } from "./types.ts";
+import type { DivisionEntry, Match, MatchSet, MatchStatus, ScoringRules, Standing } from "./types.ts";
 
 export function addDays(date: string, days: number) {
   const next = new Date(`${date}T00:00:00.000Z`);
@@ -177,6 +177,24 @@ export function rankEntriesByStandings(entries: DivisionEntry[], matches: Match[
   const standings = calculateStandings(entries, matches, rules);
   const rank = new Map(standings.map((standing, index) => [standing.entryId, index]));
   return [...entries].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
+}
+
+/**
+ * Whether a match is still waiting to be played: not yet decided, and its
+ * window has not closed.
+ *
+ * "My Games" listed everything a player had ever been entered in, oldest
+ * first, so a current fixture sat below months of finished ones and the only
+ * way to find it was to filter by tournament. This is what the default view
+ * keeps.
+ *
+ * Judged on the extension week's end, which is the last day the match can
+ * actually be played -- the same date the nightly expiry job uses to decide a
+ * match has run out of time, so the list and that job never disagree.
+ */
+export function isStillToPlay(status: MatchStatus, extensionWeekEnd: string, todayIso: string) {
+  if (status !== "scheduled") return false;
+  return extensionWeekEnd >= todayIso;
 }
 
 /**

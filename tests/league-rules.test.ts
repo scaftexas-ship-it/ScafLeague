@@ -9,6 +9,7 @@ import {
   generateEliminatorSchedule,
   generateRoundRobinSchedule,
   hasExtensionWeek,
+  isStillToPlay,
   noExtensionWindow,
   rankEntriesByStandings
 } from "../lib/league-rules.ts";
@@ -501,4 +502,35 @@ test("the admin's choice overrides the default for either schedule type", () => 
   // Defaults unchanged when nothing is passed.
   assert.equal(hasExtensionWeek(generateEliminatorSchedule(args)[0].scheduleWeekEnd, generateEliminatorSchedule(args)[0].extensionWeekEnd), false);
   assert.ok(hasExtensionWeek(generateRoundRobinSchedule(args)[0].scheduleWeekEnd, generateRoundRobinSchedule(args)[0].extensionWeekEnd));
+});
+
+test("a game is still to play while it is unplayed and inside its window", () => {
+  const today = "2026-12-20";
+  assert.ok(isStillToPlay("scheduled", "2027-01-10", today), "weeks away");
+  assert.ok(isStillToPlay("scheduled", today, today), "the very last day still counts");
+  assert.ok(!isStillToPlay("scheduled", "2026-12-19", today), "yesterday was the deadline");
+});
+
+test("a game with a result is not still to play, whatever its dates say", () => {
+  const today = "2026-12-20";
+  for (const status of ["completed", "forfeit", "cancelled", "score_submitted"] as const) {
+    assert.ok(!isStillToPlay(status, "2027-06-01", today), `${status} is finished with`);
+  }
+});
+
+test("the default view keeps current fixtures and drops the history", () => {
+  // The reported problem: months of finished games buried the current season,
+  // and filtering by tournament was the only way to find it.
+  const today = "2026-12-20";
+  const mine = [
+    { status: "completed" as const, end: "2026-09-01" },
+    { status: "completed" as const, end: "2026-11-03" },
+    { status: "cancelled" as const, end: "2026-10-01" },
+    { status: "scheduled" as const, end: "2026-11-01" },
+    { status: "scheduled" as const, end: "2027-01-17" },
+    { status: "scheduled" as const, end: "2027-02-21" }
+  ];
+  const open = mine.filter((m) => isStillToPlay(m.status, m.end, today));
+  assert.equal(open.length, 2, "only the two that can still be played");
+  assert.deepEqual(open.map((m) => m.end), ["2027-01-17", "2027-02-21"]);
 });
